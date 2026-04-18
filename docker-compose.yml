@@ -1,0 +1,31 @@
+services:
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+      - /app/.next
+    env_file:
+      - ./apps/web/.env.local
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  face-service:
+    build:
+      context: ./apps/face-service
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./apps/face-service:/app
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped

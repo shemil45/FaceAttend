@@ -1,0 +1,171 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [pgvector(map: "vector")]
+}
+
+model Department {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String    @unique @db.VarChar(100)
+  code       String    @unique @db.VarChar(20)
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+
+  users      User[]
+  students   Student[]
+  subjects   Subject[]
+}
+
+enum UserRole {
+  admin
+  faculty
+  enrollment_officer
+}
+
+model User {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email          String     @unique @db.VarChar(150)
+  passwordHash   String     @map("password_hash")
+  name           String     @db.VarChar(100)
+  role           UserRole
+  departmentId   String?    @map("department_id") @db.Uuid
+  isActive       Boolean    @default(true) @map("is_active")
+
+  department        Department?          @relation(fields: [departmentId], references: [id])
+  timetableSlots    TimetableSlot[]
+  attendanceSessions AttendanceSession[]
+  manualMarks        AttendanceRecord[]   @relation("MarkedBy")
+
+  @@map("users")
+}
+
+enum EnrollmentStatus {
+  pending
+  enrolled
+  failed
+}
+
+model Student {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rollNumber       String           @unique @map("roll_number") @db.VarChar(20)
+  name             String           @db.VarChar(100)
+  email            String?          @unique @db.VarChar(150)
+  departmentId     String           @map("department_id") @db.Uuid
+  semester         Int?
+  section          String?          @db.VarChar(5)
+  enrollmentStatus EnrollmentStatus @default(pending) @map("enrollment_status")
+  photoUrl         String?          @map("photo_url")
+
+  department        Department         @relation(fields: [departmentId], references: [id])
+  faceEmbeddings    FaceEmbedding[]
+  attendanceRecords AttendanceRecord[]
+}
+
+model FaceEmbedding {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId    String   @map("student_id") @db.Uuid
+  embedding    Unsupported("vector(512)")
+  source       String   @default("enrollment") @db.VarChar(20)
+  qualityScore Float?   @map("quality_score")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("face_embeddings")
+}
+
+model Subject {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String  @unique @db.VarChar(20)
+  name         String  @db.VarChar(150)
+  departmentId String  @map("department_id") @db.Uuid
+  semester     Int?
+  credits      Int?
+
+  department     Department      @relation(fields: [departmentId], references: [id])
+  timetableSlots TimetableSlot[]
+}
+
+model Classroom {
+  id       String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name     String  @db.VarChar(50)
+  building String? @db.VarChar(50)
+  capacity Int?
+
+  timetableSlots TimetableSlot[]
+}
+
+model TimetableSlot {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subjectId    String   @map("subject_id") @db.Uuid
+  facultyId    String   @map("faculty_id") @db.Uuid
+  classroomId  String   @map("classroom_id") @db.Uuid
+  dayOfWeek    Int      @map("day_of_week")
+  startTime    DateTime @map("start_time") @db.Time
+  endTime      DateTime @map("end_time") @db.Time
+  academicYear String?  @map("academic_year") @db.VarChar(9)
+  section      String?  @db.VarChar(5)
+
+  subject    Subject    @relation(fields: [subjectId], references: [id])
+  faculty    User       @relation(fields: [facultyId], references: [id])
+  classroom  Classroom  @relation(fields: [classroomId], references: [id])
+  sessions   AttendanceSession[]
+
+  @@map("timetable_slots")
+}
+
+enum SessionStatus {
+  open
+  closed
+  cancelled
+}
+
+model AttendanceSession {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  timetableSlotId String        @map("timetable_slot_id") @db.Uuid
+  facultyId       String        @map("faculty_id") @db.Uuid
+  sessionDate     DateTime      @map("session_date") @db.Date
+  startedAt       DateTime?     @map("started_at") @db.Timestamptz
+  endedAt         DateTime?     @map("ended_at") @db.Timestamptz
+  status          SessionStatus @default(open)
+
+  timetableSlot TimetableSlot      @relation(fields: [timetableSlotId], references: [id])
+  faculty       User               @relation(fields: [facultyId], references: [id])
+  records       AttendanceRecord[]
+
+  @@map("attendance_sessions")
+}
+
+enum AttendanceStatus {
+  present
+  absent
+  OD
+  late
+}
+
+enum AttendanceMethod {
+  face
+  manual
+}
+
+model AttendanceRecord {
+  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId  String           @map("session_id") @db.Uuid
+  studentId  String           @map("student_id") @db.Uuid
+  status     AttendanceStatus
+  method     AttendanceMethod?
+  confidence Float?
+  markedAt   DateTime         @default(now()) @map("marked_at") @db.Timestamptz
+  odReason   String?          @map("od_reason")
+  markedBy   String?          @map("marked_by") @db.Uuid
+
+  session    AttendanceSession @relation(fields: [sessionId], references: [id])
+  student    Student           @relation(fields: [studentId], references: [id])
+  markedByUser User?           @relation("MarkedBy", fields: [markedBy], references: [id])
+
+  @@unique([sessionId, studentId])
+  @@map("attendance_records")
+}
